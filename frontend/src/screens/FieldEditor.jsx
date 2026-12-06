@@ -13,7 +13,7 @@ function fieldInfo(inv, key) {
   const f = inv?.fields?.[key] ?? {}
   return {
     value: f.value ?? inv?.[key] ?? '',
-    confidence: f.confidence,
+    confidence: f.conf ?? f.confidence,
     source: f.source,
     bbox: f.bbox, // normalized [x0, y0, x1, y1] in 0..1
   }

@@ -7,8 +7,8 @@ import Export from './screens/Export.jsx'
 
 const TABS = {
   employee: ['Upload', 'My Claims'],
-  reviewer: ['Claims', 'Review'],
-  approver: ['Claims', 'Approval', 'Export'],
+  reviewer: ['Claims'],
+  approver: ['Claims', 'Export'],
 }
 
 export default function App() {
@@ -39,7 +39,6 @@ export default function App() {
         {active === 'Upload' && <Upload onDone={() => setTab('My Claims')} />}
         {(active === 'My Claims' || active === 'Claims') && <Claims user={user} />}
         {active === 'Export' && <Export />}
-        {!['Upload', 'My Claims', 'Claims', 'Export'].includes(active) && <p>{active} (placeholder)</p>}
       </main>
     </>
   )

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, apiBlob } from '../api.js'
 
-const SEVERITY_ORDER = ['critical', 'high', 'medium', 'low', 'info']
+const SEVERITY_ORDER = ['critical', 'high', 'warn', 'medium', 'low', 'info']
 
 // Reviewer decides on `scanned`; approver decides on `forwarded`.
 const ACTIONS = {
@@ -50,7 +50,7 @@ export default function ClaimDetail({ claimId, user, onBack }) {
   const claim = data ? data.claim ?? data : null
   const invoice = claim ? claim.invoice ?? data.invoice ?? {} : {}
   const findings = claim ? claim.findings ?? data.findings ?? [] : []
-  const docId = invoice.document_id
+  const docId = invoice.document_id ?? invoice.id
 
   useEffect(() => {
     let cancelled = false

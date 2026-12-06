@@ -76,10 +76,12 @@ def create(body: ClaimIn, user: User = Depends(require_role("employee")), db: Se
 
 @router.get("/p03/claims")
 def list_claims(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    q = select(Claim).where(Claim.tenant_id == user.tenant_id).order_by(Claim.created_at.desc())
+    q = (select(Claim, Invoice).join(Invoice, Invoice.id == Claim.invoice_id)
+         .where(Claim.tenant_id == user.tenant_id).order_by(Claim.created_at.desc()))
     if user.role == "employee":
         q = q.where(Claim.claimant_id == user.id)
-    return [claim_out(c) for c in db.scalars(q)]
+    return [{**claim_out(c), "vendor": i.vendor, "total": None if i.total is None else str(i.total),
+             "issued_on": i.issued_on.isoformat() if i.issued_on else None} for c, i in db.execute(q)]
 
 
 @router.get("/p03/claims/{claim_id}")
@@ -92,6 +94,8 @@ def get(claim_id: uuid.UUID, user: User = Depends(current_user), db: Session = D
 @router.post("/p03/duplicate-scans", status_code=202)
 def scan(body: ScanIn, bg: BackgroundTasks, user: User = Depends(require_role("employee", "reviewer")), db: Session = Depends(get_db)):
     c = get_claim(db, user, body.claim_id)
+    if c.status not in ("submitted", "scanned"):
+        raise HTTPException(409, "Claim can no longer be scanned")
     job = jobs.create_job(db, "duplicate_scan", c.id, user.tenant_id)
     bg.add_task(jobs.run, job.id, do_scan)
     return {"job_id": str(job.id)}
