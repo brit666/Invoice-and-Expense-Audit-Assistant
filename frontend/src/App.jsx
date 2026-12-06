@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { api, getToken, setToken } from './api.js'
 import Login from './screens/Login.jsx'
+import Upload from './screens/Upload.jsx'
+import Claims from './screens/Claims.jsx'
 
 const TABS = {
   employee: ['Upload', 'My Claims'],
@@ -32,7 +34,11 @@ export default function App() {
         <span className="who">{user.name} ({user.role})</span>
         <button onClick={() => { setToken(null); setUser(null); setTab(null) }}>Logout</button>
       </nav>
-      <main>{active} (placeholder)</main>
+      <main>
+        {active === 'Upload' && <Upload onDone={() => setTab('My Claims')} />}
+        {(active === 'My Claims' || active === 'Claims') && <Claims />}
+        {active !== 'Upload' && active !== 'My Claims' && active !== 'Claims' && <p>{active} (placeholder)</p>}
+      </main>
     </>
   )
 }
