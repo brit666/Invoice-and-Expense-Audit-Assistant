@@ -22,48 +22,46 @@ Findings are advisory. The software never approves spending by itself, and it do
 
 ## How a claim flows
 
-```
-Employee uploads invoice
-        |
-        v
-   Extraction job (text/OCR -> rules -> optional Gemini for missing fields)
-        |
-        v
-Employee checks fields, submits claim
-        |
-        v
-   Duplicate + policy scan  ->  findings with evidence
-        |
-        v
-  status: scanned
-        |
-  Reviewer: forward / reject
-        |
-        v
- status: forwarded
-        |
-  Approver: approve / reject
-        |
-        v
- status: approved  ->  CSV export
+```mermaid
+flowchart TD
+    U["Employee uploads invoice"] --> X["Extraction job<br/>text / OCR, then rules,<br/>then optional Gemini"]
+    X --> E["Employee checks fields<br/>and submits claim"]
+    E --> S["Duplicate + policy scan"]
+    S -- "findings + evidence" --> SC(["scanned"])
+    SC --> R{"Reviewer"}
+    R -- "forward" --> F(["forwarded"])
+    R -- "reject" --> RJ(["rejected"])
+    F --> A{"Approver"}
+    A -- "approve" --> AP(["approved"])
+    A -- "reject" --> RJ
+    AP --> CSV["CSV export"]
 ```
 
 ## Architecture
 
-```
-Browser (React)
-     |  HTTPS
-     v
-  Caddy  ---- serves the built frontend, automatic Let's Encrypt certificate
-     |  /api/*
-     v
- FastAPI backend ---- background tasks run extraction and scans (pollable jobs)
-     |        \
-     |         `--> uploads volume (invoice files, preview images)
-     v
- PostgreSQL
+```mermaid
+flowchart LR
+    Browser["Browser"]
+    Gemini["Gemini API<br/>(optional)"]
 
- Optional: Gemini API (fills only the fields rules could not find)
+    subgraph Host["VPS: docker compose"]
+        Caddy["caddy: HTTPS + certificate<br/>serves React build"]
+        API["backend: FastAPI"]
+        Jobs["background tasks:<br/>extraction + scan"]
+        OCR["PyMuPDF + Tesseract<br/>(bn + en)"]
+        DB[("PostgreSQL")]
+        Files[("uploads volume")]
+    end
+
+    Browser -- "HTTPS" --> Caddy
+    Caddy -- "/api/*" --> API
+    API --> DB
+    API -- "invoice files" --> Files
+    API -- "queue job" --> Jobs
+    Jobs --> OCR
+    Jobs --> DB
+    Jobs --> Files
+    Jobs -. "invoice text, missing fields only" .-> Gemini
 ```
 
 Three containers run under Docker Compose: `caddy`, `backend` and `db`. Only Caddy is exposed to the internet (ports 80 and 443). The database and backend are reachable only inside the Compose network.
@@ -84,16 +82,67 @@ Three containers run under Docker Compose: `caddy`, `backend` and `db`. Only Cad
 ### Project structure
 
 ```
-backend/app/
-  main.py, config.py, db.py, models.py, auth.py, deps.py, audit.py, seed.py
-  routers/   auth, uploads, invoices, claims, reviews, exports, jobs
-  services/  ocr, extract, gemini, dupes, policy, workflow, jobs
-backend/scripts/make_samples.py    synthetic invoice generator
-backend/tests/                     acceptance tests
-frontend/src/                      App, api client, screens/
-deploy/                            Caddyfile, Dockerfile.caddy
-samples/                           ready-made synthetic invoices
-phases/, docs/, CLAUDE.md          build plan used to develop the project
+.
+├── backend/
+│   ├── app/
+│   │   ├── main.py              # app startup, router registration, seed
+│   │   ├── config.py            # settings from environment
+│   │   ├── db.py                # database engine and session
+│   │   ├── models.py            # all tables
+│   │   ├── schemas.py           # request/response models
+│   │   ├── auth.py              # passwords and JWT
+│   │   ├── deps.py              # current user and role checks
+│   │   ├── audit.py             # audit log helper
+│   │   ├── seed.py              # demo tenant and users
+│   │   ├── routers/
+│   │   │   ├── auth.py          # login, me, health
+│   │   │   ├── uploads.py       # file upload, preview image
+│   │   │   ├── invoices.py      # extraction, view, manual edit
+│   │   │   ├── claims.py        # claims, duplicate scans
+│   │   │   ├── reviews.py       # reviewer / approver decisions
+│   │   │   ├── exports.py       # approved claims CSV
+│   │   │   └── jobs.py          # job status polling
+│   │   └── services/
+│   │       ├── ocr.py           # PDF text, OCR, preview, image hash
+│   │       ├── extract.py       # field extraction rules
+│   │       ├── gemini.py        # optional AI fill for missing fields
+│   │       ├── dupes.py         # exact and near-duplicate detection
+│   │       ├── policy.py        # policy rules
+│   │       ├── workflow.py      # review and approval state machine
+│   │       └── jobs.py          # background job runner
+│   ├── scripts/
+│   │   └── make_samples.py      # synthetic invoice generator
+│   ├── tests/
+│   │   └── test_acceptance.py
+│   ├── Dockerfile
+│   └── requirements.txt
+├── frontend/
+│   ├── src/
+│   │   ├── screens/
+│   │   │   ├── Login.jsx
+│   │   │   ├── Upload.jsx
+│   │   │   ├── FieldEditor.jsx
+│   │   │   ├── Claims.jsx
+│   │   │   ├── ClaimDetail.jsx
+│   │   │   └── Export.jsx
+│   │   ├── App.jsx
+│   │   ├── api.js               # API client
+│   │   ├── main.jsx
+│   │   └── styles.css
+│   ├── index.html
+│   ├── package.json
+│   └── vite.config.js
+├── deploy/
+│   ├── Caddyfile                # HTTPS and /api proxy
+│   └── Dockerfile.caddy         # builds frontend, serves it with Caddy
+├── samples/                     # ready-made synthetic invoices
+├── docs/
+│   └── CONTRACT.md              # build contract
+├── phases/                      # phase-0.md ... phase-6.md build plan
+├── docker-compose.yml
+├── .env.example
+├── CLAUDE.md
+└── README.md
 ```
 
 ### Data model
