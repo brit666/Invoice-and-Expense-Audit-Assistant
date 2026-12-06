@@ -1,48 +1,201 @@
 # Invoice and Expense Audit Assistant
 
-A demo that reads uploaded invoices, extracts vendor / invoice no / total / date, flags duplicates and policy problems, and routes claims through reviewer and approver steps. Findings are advisory only; a separate approver authorizes spending.
+A web app that helps an organization catch duplicate and inconsistent expense claims before money is paid out. Employees upload invoices, the system reads them (Bangla and English), flags suspicious ones, and routes each claim through a reviewer and a separate finance approver.
 
-## Quick start
+It is a working demo of the "Invoice and Expense Audit Assistant" product concept: one buyer workflow, built end to end, small enough to run on a single cheap VPS with one command.
+
+## The problem
+
+Expense claims pile up as scanned bills, phone photos and PDFs. Spotting the same bill submitted twice (or a resized photo of it), a missing total, or an unusual amount means someone reading every document by hand. Typical users would be SMEs, NGOs and audit firms.
+
+## What it does
+
+- **Reads invoices.** Upload a PDF or image. Text is extracted directly from PDFs, or with OCR (Tesseract, Bangla and English) for images and scans. Vendor, invoice number, total and date are pulled out and normalized, including Bangla digits.
+- **Keeps the evidence.** Every extracted field stores a confidence, where it came from (text, OCR, AI or manual) and a bounding box, so a reviewer can see exactly where on the invoice a value was read.
+- **Lets people correct it.** A field editor shows the invoice next to the extracted values. Manual edits are versioned.
+- **Finds duplicates.** Exact copies (file hash) and near-duplicates (same bill resized, re-photographed or re-scanned) are linked to the earlier claim, with the reasons shown.
+- **Flags policy problems.** Missing critical fields, amounts over the cap and future-dated invoices are flagged. Recurring bills such as monthly rent are not wrongly rejected as duplicates.
+- **Separates duties.** A reviewer forwards or rejects, a different approver releases. Nobody can review or approve their own claim.
+- **Exports approved claims** to CSV, and records every transition in an audit log.
+
+Findings are advisory. The software never approves spending by itself, and it does not certify that an invoice or the underlying purchase is genuine.
+
+## How a claim flows
 
 ```
+Employee uploads invoice
+        |
+        v
+   Extraction job (text/OCR -> rules -> optional Gemini for missing fields)
+        |
+        v
+Employee checks fields, submits claim
+        |
+        v
+   Duplicate + policy scan  ->  findings with evidence
+        |
+        v
+  status: scanned
+        |
+  Reviewer: forward / reject
+        |
+        v
+ status: forwarded
+        |
+  Approver: approve / reject
+        |
+        v
+ status: approved  ->  CSV export
+```
+
+## Architecture
+
+```
+Browser (React)
+     |  HTTPS
+     v
+  Caddy  ---- serves the built frontend, automatic Let's Encrypt certificate
+     |  /api/*
+     v
+ FastAPI backend ---- background tasks run extraction and scans (pollable jobs)
+     |        \
+     |         `--> uploads volume (invoice files, preview images)
+     v
+ PostgreSQL
+
+ Optional: Gemini API (fills only the fields rules could not find)
+```
+
+Three containers run under Docker Compose: `caddy`, `backend` and `db`. Only Caddy is exposed to the internet (ports 80 and 443). The database and backend are reachable only inside the Compose network.
+
+### Tech stack
+
+| Layer | Choice |
+|---|---|
+| Frontend | React + Vite, plain JavaScript |
+| Backend | Python 3.12, FastAPI, SQLAlchemy 2 |
+| Database | PostgreSQL 16 |
+| Documents | PyMuPDF (PDF text and rendering), Tesseract `ben+eng` (OCR), Pillow, imagehash |
+| Matching | rapidfuzz (text similarity), perceptual image hashing |
+| Auth | JWT, bcrypt password hashes, role checks on every endpoint |
+| Optional AI | Gemini REST API with schema-validated output |
+| Deployment | Docker Compose, Caddy |
+
+### Project structure
+
+```
+backend/app/
+  main.py, config.py, db.py, models.py, auth.py, deps.py, audit.py, seed.py
+  routers/   auth, uploads, invoices, claims, reviews, exports, jobs
+  services/  ocr, extract, gemini, dupes, policy, workflow, jobs
+backend/scripts/make_samples.py    synthetic invoice generator
+backend/tests/                     acceptance tests
+frontend/src/                      App, api client, screens/
+deploy/                            Caddyfile, Dockerfile.caddy
+samples/                           ready-made synthetic invoices
+phases/, docs/, CLAUDE.md          build plan used to develop the project
+```
+
+### Data model
+
+`users`, `invoices` (file hash, perceptual hash, extracted fields, raw text), `claims` (status and version), `findings` (kind, rule, severity, evidence), `jobs`, `reviews` (decisions) and `audit_events`. Money is stored as exact decimals, never floats.
+
+## Detection rules
+
+**Duplicates.** A claim's invoice is compared with invoices on other claims:
+
+| Finding | Condition |
+|---|---|
+| `exact_duplicate` | Identical file hash |
+| `near_duplicate` | Similar vendor and equal total, plus one of: same invoice number, visually near-identical image, or dates within 3 days and highly similar text |
+| no finding | Same vendor and total but dates more than 7 days apart (for example recurring rent) |
+
+**Policy** (`policy-1`): `missing_critical_field` (vendor, total or date), `over_cap` (total above 100,000), `future_date`, and `weekend_date` (Friday or Saturday, the Bangladesh weekend).
+
+## Security
+
+- Passwords hashed with bcrypt, JWT sessions, and server-side role and ownership checks on every request.
+- Uploads are checked by file signature, size-limited, stored under generated names and served only to authorized users.
+- Optimistic version checks on edits and decisions return 409 on stale data. Approved invoices cannot be edited afterwards.
+- Self-review and self-approval are blocked.
+- CSV export neutralizes spreadsheet formula injection.
+- Invoice text is treated as untrusted data. If Gemini is used, its answers must validate against a schema and must appear in the invoice text, and it never influences duplicate detection or approvals.
+
+## Getting started
+
+You need Docker with Compose.
+
+```bash
 cp .env.example .env
-# fill DOMAIN, POSTGRES_PASSWORD, JWT_SECRET, SEED_PASSWORD (GEMINI_API_KEY optional)
+# edit .env (see Configuration)
 docker compose up -d --build
 ```
 
-Open `https://$DOMAIN`.
+Open `https://<your DOMAIN>`. With `DOMAIN=localhost` Caddy uses a local certificate, so your browser will show a one-time warning.
 
-## HTTPS on a VPS
+### HTTPS on a VPS
 
-1. Create a free DuckDNS name pointing at the VPS IP.
-2. Set `DOMAIN` in `.env` to that name.
-3. Open ports 80 and 443.
-4. Wait about a minute; Caddy obtains the certificate automatically.
+1. Create a free name at [DuckDNS](https://www.duckdns.org) pointing to the VPS IP address.
+2. Set `DOMAIN` in `.env` to that name (use a domain, not a bare IP).
+3. Open ports 80 and 443 in the VPS firewall.
+4. Run `docker compose up -d --build` and wait about a minute. Caddy obtains and renews the certificate automatically.
 
-## Demo logins and roles
+On a small VPS (1 GB RAM) add some swap if the frontend build runs out of memory.
 
-Demo users are created by the seed on startup (emails are in `backend/app/seed.py`); the password is `SEED_PASSWORD`.
+### Configuration
 
-- **employee** - uploads invoices and submits claims; sees own claims only.
-- **reviewer** - forwards or rejects claims in `scanned` state.
-- **approver** - approves or rejects `forwarded` claims; downloads the approved CSV.
+| Variable | Purpose |
+|---|---|
+| `DOMAIN` | Hostname Caddy serves and gets a certificate for |
+| `POSTGRES_PASSWORD` | Database password |
+| `JWT_SECRET` | Session signing key. Generate one with `openssl rand -hex 32` |
+| `SEED_PASSWORD` | Password for the demo users |
+| `GEMINI_API_KEY` | Optional. Leave empty to run without AI |
+| `GEMINI_MODEL` | Gemini model name (default in `.env.example`; change it if your key or tier uses another) |
 
-Nobody can review or approve a claim they submitted.
+Change `JWT_SECRET` and the passwords before exposing the app publicly. The free Gemini tier may use submitted data to improve Google products, so use synthetic invoices only.
 
-## Optional Gemini
+### Everyday commands
 
-`GEMINI_API_KEY` is optional. It is only used to fill fields that rules and OCR could not find. The free tier may use data to improve Google products, so use synthetic invoices only.
-
-## Samples and tests
-
+```bash
+docker compose logs -f backend     # watch the backend
+docker compose up -d --build       # apply updates
+docker compose down                # stop (data is kept)
+docker compose down -v             # stop and delete all data
 ```
-cd backend
-python scripts/make_samples.py     # writes synthetic PNGs to ../samples/
-docker compose exec backend pytest # 3 acceptance tests
+
+## Demo walkthrough
+
+Demo users are created on first start. All share the `SEED_PASSWORD`:
+
+| Email | Role |
+|---|---|
+| `employee1@demo.test`, `employee2@demo.test` | employee |
+| `reviewer@demo.test` | reviewer |
+| `approver@demo.test` | approver |
+
+Try these with the files in `samples/`:
+
+1. As `employee1`, upload `invoice_a_en.png`, check the fields and submit the claim.
+2. Upload `invoice_a_exact_copy.png` and submit it. It is flagged `exact_duplicate`.
+3. Upload `invoice_a_resized.png`. It is flagged `near_duplicate`.
+4. Submit `rent_2026_01.png` and `rent_2026_02.png`. No duplicate is flagged, because they are different months.
+5. Upload `invoice_bn_no_total.png`. It gets `missing_critical_field` (or, with a Gemini key, the total is filled in and labelled `llm`).
+6. Log in as `reviewer@demo.test`, open a scanned claim and forward it.
+7. Log in as `approver@demo.test`, approve it and download the CSV from the Export tab.
+
+## Tests and samples
+
+Run from the repository root:
+
+```bash
+docker compose exec backend pytest
 ```
 
-Tests can also run locally from `backend/` after `pip install -r requirements.txt` (they use SQLite).
+Three acceptance tests cover the core guarantees: resized copies of one bill are linked, recurring rent is not flagged as a duplicate, and a claimant cannot approve their own claim. They also run locally from `backend/` after `pip install -r requirements.txt` (they use SQLite).
 
-## Skipped on purpose
+To regenerate the sample invoices: `python backend/scripts/make_samples.py` (needs Pillow).
 
-invoice_lines, encryption at rest, signatures, row-level security, Celery, load / race / restore tests.
+## Status and limits
+
+This is a demo built to show the workflow, not a production system. Extraction accuracy depends on invoice quality and has not been formally measured, so every extracted value should be reviewed by a person before it is relied on.
