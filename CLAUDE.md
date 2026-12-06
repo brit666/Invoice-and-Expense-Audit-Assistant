@@ -7,5 +7,5 @@ Work ONE phase at a time. Read only `docs/CONTRACT.md` and the phase file you ar
 - [x] Phase 2 (Sonnet): `phases/phase-2.md` - claims, duplicate scan, policy rules
 - [x] Phase 3 (Haiku): `phases/phase-3.md` - review/approval workflow, audit, CSV export
 - [x] Phase 4 (Haiku): `phases/phase-4.md` - frontend: login, upload, field editor, claims list
-- [ ] Phase 5 (Haiku): `phases/phase-5.md` - frontend: findings, review, approval, export
+- [x] Phase 5 (Haiku): `phases/phase-5.md` - frontend: findings, review, approval, export
 - [ ] Phase 6 (Haiku): `phases/phase-6.md` - samples, 3 tests, README
