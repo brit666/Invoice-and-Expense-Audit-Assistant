@@ -2,7 +2,7 @@
 
 Work ONE phase at a time. Read only `docs/CONTRACT.md` and the phase file you are told to do. Tick its box when done.
 
-- [ ] Phase 0 (Sonnet): `phases/phase-0.md` - skeleton, Docker, HTTPS, auth
+- [x] Phase 0 (Sonnet): `phases/phase-0.md` - skeleton, Docker, HTTPS, auth
 - [ ] Phase 1 (Sonnet): `phases/phase-1.md` - upload, OCR/extraction, jobs
 - [ ] Phase 2 (Sonnet): `phases/phase-2.md` - claims, duplicate scan, policy rules
 - [ ] Phase 3 (Haiku): `phases/phase-3.md` - review/approval workflow, audit, CSV export
