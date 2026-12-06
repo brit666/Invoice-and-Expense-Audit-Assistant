@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 
 from . import models  # noqa: F401
 from .db import Base, SessionLocal, engine
-from .routers import auth, invoices, jobs, uploads
+from .routers import auth, claims, invoices, jobs, uploads
 from .seed import seed
 
 
@@ -35,3 +35,4 @@ app.include_router(auth.router, prefix="/api/v1")
 app.include_router(uploads.router, prefix="/api/v1")
 app.include_router(invoices.router, prefix="/api/v1")
 app.include_router(jobs.router, prefix="/api/v1")
+app.include_router(claims.router, prefix="/api/v1")
